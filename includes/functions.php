@@ -61,18 +61,27 @@ class DT_Mobile_App_Plugin_Functions
             $counts = $this->get_group_baptized( $fields['ID'] );
             $fields['baptized_member_count'] = $counts['baptized'];
             foreach ( $fields['parent_groups'] as &$g ){
+                if ( !DT_Posts::can_view( 'groups', $g['ID'] ) ){
+                    continue;
+                }
                 $counts = $this->get_group_baptized( $g['ID'] );
                 $g['baptized_member_count'] = $counts['baptized'];
                 $g['member_count'] = $counts['member_count'];
                 $g['is_church'] = $this->is_church( $g['ID'] );
             }
             foreach ( $fields['child_groups'] as &$g ){
+                if ( !DT_Posts::can_view( 'groups', $g['ID'] ) ){
+                    continue;
+                }
                 $counts = $this->get_group_baptized( $g['ID'] );
                 $g['baptized_member_count'] = $counts['baptized'];
                 $g['member_count'] = $counts['member_count'];
                 $g['is_church'] = $this->is_church( $g['ID'] );
             }
             foreach ( $fields['peer_groups'] as &$g ){
+                if ( !DT_Posts::can_view( 'groups', $g['ID'] ) ){
+                    continue;
+                }
                 $counts = $this->get_group_baptized( $g['ID'] );
                 $g['baptized_member_count'] = $counts['baptized'];
                 $g['member_count'] = $counts['member_count'];
