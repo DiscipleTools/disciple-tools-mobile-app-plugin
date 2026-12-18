@@ -74,11 +74,39 @@ class DT_Mobile_App_Menu {
             wp_die( esc_attr__( 'You do not have sufficient permissions to access this page.' ) );
         }
 
+        if ( isset( $_POST['dt_mobile_app_settings_nonce'] ) && wp_verify_nonce( sanitize_key( wp_unslash( $_POST['dt_mobile_app_settings_nonce'] ) ), 'dt_mobile_app_settings' ) ) {
+            if ( isset( $_POST['push_content'] ) && sanitize_key( wp_unslash( $_POST['push_content'] ) ) === 'full' ) {
+                update_option( DT_Mobile_App_Plugin_Functions::PUSH_CONTENT_OPTION, 'full' );
+            } else {
+                delete_option( DT_Mobile_App_Plugin_Functions::PUSH_CONTENT_OPTION );
+            }
+        }
+        $push_content = DT_Mobile_App_Plugin_Functions::get_push_content_setting();
+
         ?>
         <div class="wrap">
             <h2><?php esc_attr_e( 'DT Mobile App', 'dt_mobile_app' ) ?></h2>
             <hr style="border-top:1px solid darkgray">
             <span>&#x2705; Installed</span>
+
+            <form method="post">
+                <?php wp_nonce_field( 'dt_mobile_app_settings', 'dt_mobile_app_settings_nonce' ); ?>
+                <h3><?php esc_html_e( 'Push notification content', 'dt_mobile_app' ) ?></h3>
+                <p><?php esc_html_e( 'Push notifications are delivered through Expo, Google and Apple, and appear on the lock screen.', 'dt_mobile_app' ) ?></p>
+                <p>
+                    <label>
+                        <input type="radio" name="push_content" value="generic" <?php checked( $push_content, 'generic' ) ?>>
+                        <?php esc_html_e( 'Generic message ("You have a new notification"), with no names or comment text', 'dt_mobile_app' ) ?>
+                    </label>
+                </p>
+                <p>
+                    <label>
+                        <input type="radio" name="push_content" value="full" <?php checked( $push_content, 'full' ) ?>>
+                        <?php esc_html_e( 'Full notification text, including names and comment text', 'dt_mobile_app' ) ?>
+                    </label>
+                </p>
+                <?php submit_button( __( 'Save', 'dt_mobile_app' ) ); ?>
+            </form>
 
         </div><!-- End wrap -->
         <?php

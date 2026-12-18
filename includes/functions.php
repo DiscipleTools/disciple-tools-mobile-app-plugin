@@ -5,6 +5,7 @@ class DT_Mobile_App_Plugin_Functions
 {
     const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
     const MAX_PUSH_DEVICES = 10;
+    const PUSH_CONTENT_OPTION = 'dt_mobile_app_push_content';
 
     private static $_instance = null;
     public static function instance() {
@@ -157,7 +158,9 @@ class DT_Mobile_App_Plugin_Functions
         $user = get_user_by( 'ID', $user_id );
         //if the user is a member of this site and is receiving notifications of this type
         if ( $user && Disciple_Tools_Users::is_instance_user( $user->ID ) && dt_user_notification_is_enabled( $notification_type, 'push_notifications', null, $user_id ) ) {
-            $message = Disciple_Tools_Notifications::get_notification_message_html( $notification, false );
+            $message = self::get_push_content_setting() === 'full'
+                ? Disciple_Tools_Notifications::get_notification_message_html( $notification, false )
+                : __( 'You have a new notification', 'dt_mobile_app' );
             $push_tokens = get_user_option( 'dt_push_tokens', $user->ID );
             if ( !is_array( $push_tokens ) ){
                 $push_tokens = [];
@@ -209,6 +212,13 @@ class DT_Mobile_App_Plugin_Functions
                 update_user_option( $user->ID, 'dt_push_tokens', $push_tokens );
             }
         }
+    }
+
+    /**
+     * 'full' when pushes carry the notification text, 'generic' (the default) when they carry a generic message
+     */
+    public static function get_push_content_setting(){
+        return get_option( self::PUSH_CONTENT_OPTION ) === 'full' ? 'full' : 'generic';
     }
 
     /**
