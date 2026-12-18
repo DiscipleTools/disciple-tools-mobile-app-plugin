@@ -4,9 +4,6 @@
         "wp-coding-standards/wpcs": "^3.4.1",
         "squizlabs/php_codesniffer": "^3.13.6"
     },
-    "require": {
-        "alymosul/exponent-server-sdk-php": "^1.2"
-    },
     "config": {
         "allow-plugins": {
             "dealerdirect/phpcodesniffer-composer-installer": true
