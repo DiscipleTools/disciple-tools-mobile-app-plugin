@@ -4,6 +4,7 @@
 class DT_Mobile_App_Plugin_Functions
 {
     const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
+    const MAX_PUSH_DEVICES = 10;
 
     private static $_instance = null;
     public static function instance() {
@@ -94,18 +95,32 @@ class DT_Mobile_App_Plugin_Functions
     }
 
     public function dt_update_user( $user, $fields ){
+        if ( ( isset( $fields['add_push_token'] ) || isset( $fields['remove_push_token'] ) ) && (int) $user->ID !== get_current_user_id() ){
+            throw new Exception( 'Push notification devices can only be changed by the user', 403 );
+        }
         if ( isset( $fields['add_push_token'] ) ) {
             $push_tokens = get_user_option( 'dt_push_tokens', $user->ID );
-            if ( $push_tokens === false ){
+            if ( !is_array( $push_tokens ) ){
                 $push_tokens = [];
             }
             if ( isset( $fields['add_push_token']['token'], $fields['add_push_token']['device_id'] ) ){
-                $push_tokens[$fields['add_push_token']['device_id']] = [
-                    'token' => $fields['add_push_token']['token']
+                $token = self::get_expo_token( $fields['add_push_token']['token'] );
+                $device_id = $fields['add_push_token']['device_id'];
+                if ( $token === null || !is_scalar( $device_id ) || strlen( (string) $device_id ) > 100 ){
+                    throw new Exception( 'Invalid "token" or "device_id" field', 400 );
+                }
+                $stored_tokens = $push_tokens;
+                unset( $push_tokens[$device_id] );
+                $push_tokens[$device_id] = [
+                    'token' => $token
                 ];
-                $update = update_user_option( $user->ID, 'dt_push_tokens', $push_tokens );
-                if ( $update === false ){
-                    throw new Exception( 'Something went wrong updating the push notification token', 500 );
+                //keep the most recently registered devices
+                $push_tokens = array_slice( $push_tokens, -self::MAX_PUSH_DEVICES, null, true );
+                if ( $push_tokens !== $stored_tokens ){
+                    $update = update_user_option( $user->ID, 'dt_push_tokens', $push_tokens );
+                    if ( $update === false ){
+                        throw new Exception( 'Something went wrong updating the push notification token', 500 );
+                    }
                 }
             } else {
                 throw new Exception( 'Required "token" and "device_id" field', 400 );
@@ -113,10 +128,10 @@ class DT_Mobile_App_Plugin_Functions
         }
         if ( isset( $fields['remove_push_token'] ) ) {
             $push_tokens = get_user_option( 'dt_push_tokens', $user->ID );
-            if ( $push_tokens === false ){
+            if ( !is_array( $push_tokens ) ){
                 $push_tokens = [];
             }
-            if ( isset( $fields['remove_push_token']['device_id'] ) && isset( $push_tokens[$fields['remove_push_token']['device_id']] ) ) {
+            if ( isset( $fields['remove_push_token']['device_id'] ) && is_scalar( $fields['remove_push_token']['device_id'] ) && isset( $push_tokens[$fields['remove_push_token']['device_id']] ) ) {
                 unset( $push_tokens[$fields['remove_push_token']['device_id']] );
                 update_user_option( $user->ID, 'dt_push_tokens', $push_tokens );
             }
