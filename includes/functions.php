@@ -3,6 +3,8 @@
 
 class DT_Mobile_App_Plugin_Functions
 {
+    const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
+
     private static $_instance = null;
     public static function instance() {
         if ( is_null( self::$_instance ) ) {
@@ -19,6 +21,8 @@ class DT_Mobile_App_Plugin_Functions
         add_action( 'send_notification_on_channels', [ $this, 'send_notification_on_channels' ], 20, 4 );
 
         add_filter( 'dt_post_type_modules_after', [ $this, 'dt_post_type_modules_after' ], 1000, 1 );
+
+        self::delete_legacy_expo_token_file();
     }
 
     public function dt_post_type_modules_after( $modules ){
@@ -136,82 +140,82 @@ class DT_Mobile_App_Plugin_Functions
      */
     public static function send_notification_on_channels( $user_id, $notification, $notification_type, $already_sent = [] ) {
         $user = get_user_by( 'ID', $user_id );
-        //if the user is receiving notifications of this type
-        if ( $user && dt_user_notification_is_enabled( $notification_type, 'push_notifications', null, $user_id ) ) {
+        //if the user is a member of this site and is receiving notifications of this type
+        if ( $user && Disciple_Tools_Users::is_instance_user( $user->ID ) && dt_user_notification_is_enabled( $notification_type, 'push_notifications', null, $user_id ) ) {
             $message = Disciple_Tools_Notifications::get_notification_message_html( $notification, false );
-            $push_tokens = get_user_option( 'dt_push_tokens', $user->ID ) ?? [];
-            if ( !$push_tokens ){
+            $push_tokens = get_user_option( 'dt_push_tokens', $user->ID );
+            if ( !is_array( $push_tokens ) ){
                 $push_tokens = [];
             }
-            //make sure we don't have old format
+            $stored_tokens = $push_tokens;
+            $recipients = [];
             foreach ( $push_tokens as $device_id => $value ){
-                if ( is_numeric( $device_id ) ){
+                $token = self::get_expo_token( is_array( $value ) ? ( $value['token'] ?? null ) : null );
+                //drop old-format entries and tokens Expo can't deliver to
+                if ( is_numeric( $device_id ) || $token === null ){
                     unset( $push_tokens[$device_id] );
-                    update_user_option( $user->ID, 'dt_push_tokens', $push_tokens );
+                    continue;
                 }
-            };
-            if ( empty( $push_tokens ) ) {
-                return;
+                $recipients[$device_id] = $token;
             }
-            $expo = \ExponentPhpSDK\Expo::normalSetup();
-            $channel = $notification_type . $user->ID . time();
-            foreach ( $push_tokens as $device_id => $value ){
-                // Subscribe the recipient to the server
-                if ( isset( $value['token'] ) ) {
-                    try {
-                        if ( is_string( $value['token'] ) ) {
-                            $expo->subscribe( $channel, $value['token'] );
-                        } else if ( is_array( $value['token'] ) && array_key_exists( 'data', $value['token'] ) ) {
-                            $expo->subscribe( $channel, $value['token']['data'] );
-                        }
-                    } catch ( ExponentPhpSDK\Exceptions\ExpoRegistrarException $e ){
-                        if ( $e->getCode() === 422 ){
-                            unset( $push_tokens[$device_id] );
-                            update_user_option( $user->ID, 'dt_push_tokens', $push_tokens );
-                        }
-                        if ( $e->getMessage() === 'Could not register the token provided for the interest, due to internal error.' ){
-                            dt_write_log( $e );
-                            return;
-                        }
-                    } catch ( Exception $e ){
-                        dt_write_log( $e );
-                    }
+
+            if ( !empty( $recipients ) ) {
+                $data = json_encode( array( 'id' => $notification['post_id'], 'type' => get_post_type( $notification['post_id'] ) ) );
+                $messages = [];
+                foreach ( $recipients as $token ){
+                    $messages[] = [ 'body' => $message, 'data' => $data, 'to' => $token ];
                 }
-            }
-            // Build the notification data
-//            $notification = [ 'body' => $message ];
-            $notification = [ 'body' => $message, 'data' => json_encode( array( 'id' => $notification['post_id'], 'type' => get_post_type( $notification['post_id'] ) ) ) ];
-
-
-            // Notify an interest with a notification
-            try {
-                $response = $expo->notify( $channel, $notification );
-                if ( is_array( $response ) ){
-                    foreach ( $response as $index => $sent ) {
-                        if ( isset( $sent['status'] ) && $sent['status'] === 'error' ){
-                            dt_write_log( $response );
-                        }
-                        if ( isset( $sent['status'], $sent['details']['error'] ) && $sent['status'] === 'error' && $sent['details']['error'] === 'DeviceNotRegistered' ){
-                            foreach ( array_keys( $push_tokens ) as $key_index => $key ){
-                                if ( $index === $key_index ){
-                                    unset( $push_tokens[$key] );
-                                    update_user_option( $user->ID, 'dt_push_tokens', $push_tokens );
-                                }
+                $response = wp_remote_post( self::EXPO_PUSH_URL, [
+                    'timeout' => 5,
+                    'headers' => [
+                        'Accept' => 'application/json',
+                        'Content-Type' => 'application/json',
+                    ],
+                    'body' => wp_json_encode( $messages ),
+                ] );
+                $tickets = is_wp_error( $response ) ? null : ( json_decode( wp_remote_retrieve_body( $response ), true )['data'] ?? null );
+                if ( !is_array( $tickets ) ){
+                    dt_write_log( 'Push notification failed: ' . ( is_wp_error( $response ) ? $response->get_error_message() : 'HTTP ' . wp_remote_retrieve_response_code( $response ) ) );
+                } else {
+                    $device_ids = array_keys( $recipients );
+                    foreach ( $tickets as $index => $ticket ){
+                        if ( ( $ticket['status'] ?? '' ) === 'error' ){
+                            $error = $ticket['details']['error'] ?? 'unknown';
+                            dt_write_log( 'Push notification error: ' . $error );
+                            if ( $error === 'DeviceNotRegistered' && isset( $device_ids[$index] ) ){
+                                unset( $push_tokens[ $device_ids[$index] ] );
                             }
                         }
                     }
                 }
-            } catch ( ExponentPhpSDK\Exceptions\ExpoException $e ){
-                dt_write_log( $e );
-                //if the notification fails completely and the device is no longer registered, remove the token.
-                if ( $e->getMessage() === 'The recipient device is not registered with FCM.' ){
-                    update_user_option( $user->ID, 'dt_push_tokens', [] );
-                }
-            } catch ( ExponentPhpSDK\Exceptions\UnexpectedResponseException $e ){
-                dt_write_log( $e );
-            } catch ( Exception $e ){
-                dt_write_log( $e );
             }
+
+            if ( $push_tokens !== $stored_tokens ){
+                update_user_option( $user->ID, 'dt_push_tokens', $push_tokens );
+            }
+        }
+    }
+
+    /**
+     * The Expo push token in a stored token value (a string, or an array with the token in 'data'), or null
+     */
+    private static function get_expo_token( $token ){
+        if ( is_array( $token ) ){
+            $token = $token['data'] ?? null;
+        }
+        if ( is_string( $token ) && preg_match( '/^Expo(nent)?PushToken\[[A-Za-z0-9_-]{1,100}\]$/', $token ) ){
+            return $token;
+        }
+        return null;
+    }
+
+    /**
+     * Removes the push subscription file written by the Expo SDK that earlier releases bundled
+     */
+    private static function delete_legacy_expo_token_file(){
+        $file = dirname( __DIR__ ) . '/vendor/alymosul/exponent-server-sdk-php/storage/tokens.json';
+        if ( file_exists( $file ) ){
+            wp_delete_file( $file );
         }
     }
 }
