@@ -25,7 +25,7 @@ jobs:
     # Build the plugin zip and publish it as the asset of a GitHub release for the pushed tag
     - name: Build project
       run: |
-        mkdir disciple-tools-mobile-app-plugin |
+        mkdir disciple-tools-mobile-app-plugin
         cp -r disciple-tools-mobile-app-plugin.php includes languages LICENSE version-control.json disciple-tools-mobile-app-plugin/
         zip -r disciple-tools-mobile-app-plugin.zip disciple-tools-mobile-app-plugin
     - name: Create Release
