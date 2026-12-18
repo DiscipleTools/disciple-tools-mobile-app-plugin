@@ -5,7 +5,8 @@
         "This file is @generated automatically"
     ],
     "content-hash": "6d6493e85a3c8329f859508a5fd5bfe8",
-    "packages": [
+    "packages": [],
+    "packages-dev": [
         {
             "name": "dealerdirect/phpcodesniffer-composer-installer",
             "version": "v1.2.1",
